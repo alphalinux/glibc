@@ -203,6 +203,9 @@ _dl_start_user:							\n\
 /* A reloc type used for ld.so cmdline arg lookups to reject PLT entries.  */
 #define ELF_MACHINE_JMP_SLOT	 R_ALPHA_JMP_SLOT
 
+/* The IRELATIVE relocation for this architecture.  */
+#define ELF_MACHINE_IRELATIVE	 R_ALPHA_IRELATIVE
+
 /* We define an initialization functions.  This is called very early in
  *    _dl_sysdep_start.  */
 #define DL_PLATFORM_INIT dl_platform_init ()
@@ -360,12 +363,23 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
       Elf64_Addr sym_value;
       Elf64_Addr sym_raw_value;
 
-      sym_raw_value = sym_value = reloc->r_addend;
+      sym_raw_value = reloc->r_addend;
+      sym_value = sym_map ? SYMBOL_ADDRESS (sym_map, sym, true) : 0;
       if (sym_map)
-	{
-	  sym_raw_value += sym->st_value;
-	  sym_value += SYMBOL_ADDRESS (sym_map, sym, true);
-	}
+	sym_raw_value += sym->st_value;
+
+#ifndef RTLD_BOOTSTRAP
+      /* For an IFUNC symbol the address above is the resolver's; the
+	 address to use is what calling it returns.  The addend applies
+	 to that returned address, not to the resolver's own address, so
+	 add it in only after the call.  */
+      if (sym != NULL
+	  && __glibc_unlikely (ELF64_ST_TYPE (sym->st_info) == STT_GNU_IFUNC)
+	  && __glibc_likely (sym->st_shndx != SHN_UNDEF)
+	  && __glibc_likely (!skip_ifunc))
+	sym_value = ((Elf64_Addr (*) (void)) sym_value) ();
+#endif
+      sym_value += reloc->r_addend;
 
       if (r_type == R_ALPHA_GLOB_DAT)
 	*reloc_addr = sym_value;
@@ -410,6 +424,15 @@ elf_machine_rela (struct link_map *map, struct r_scope_elem *scope[],
 	    }
 # endif
 	}
+#ifndef RTLD_BOOTSTRAP
+      else if (r_type == R_ALPHA_IRELATIVE)
+	{
+	  Elf64_Addr value = map->l_addr + reloc->r_addend;
+	  if (__glibc_likely (!skip_ifunc))
+	    value = ((Elf64_Addr (*) (void)) value) ();
+	  *reloc_addr = value;
+	}
+#endif
       else
 	_dl_reloc_bad_type (map, r_type, 0);
     }
@@ -450,6 +473,13 @@ elf_machine_lazy_rel (struct link_map *map, struct r_scope_elem *scope[],
       /* Perform a RELATIVE reloc on the .got entry that transfers
 	 to the .plt.  */
       *reloc_addr += l_addr;
+    }
+  else if (r_type == R_ALPHA_IRELATIVE)
+    {
+      Elf64_Addr value = l_addr + reloc->r_addend;
+      if (__glibc_likely (!skip_ifunc))
+	value = ((Elf64_Addr (*) (void)) value) ();
+      *reloc_addr = value;
     }
   else if (r_type == R_ALPHA_NONE)
     return;

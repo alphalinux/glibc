@@ -2544,6 +2544,7 @@ enum
 #define R_ALPHA_TPRELHI		39
 #define R_ALPHA_TPRELLO		40
 #define R_ALPHA_TPREL16		41
+#define R_ALPHA_IRELATIVE	42
 /* Keep this the last entry.  */
 #define R_ALPHA_NUM		46
 
