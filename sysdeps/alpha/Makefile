@@ -24,6 +24,12 @@ ifeq ($(subdir),gmon)
 sysdep_routines += _mcount
 endif
 
+ifeq ($(subdir),string)
+# Alpha has no hardware prefetcher, so the generic byte-scanning loops win
+# noticeably from being unrolled around the software prefetch hints.
+CFLAGS-memchr.c += -funroll-loops
+endif
+
 ifeq ($(subdir),gnulib)
 sysdep_routines += divl divlu divq divqu reml remlu remq remqu
 endif
