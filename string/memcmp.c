@@ -104,192 +104,87 @@ memcmp_bytes (op_t a, op_t b)
 }
 #endif
 
-static int memcmp_common_alignment (long, long, size_t) __THROW;
+/* memcmp_common_alignment -- Compare blocks at P1 and P2 with LEN `op_t'
+   objects (not LEN bytes!).  Both P1 and P2 should be aligned for memory
+   operations on `op_t's.
 
-/* memcmp_common_alignment -- Compare blocks at SRCP1 and SRCP2 with LEN `op_t'
-   objects (not LEN bytes!).  Both SRCP1 and SRCP2 should be aligned for
-   memory operations on `op_t's.  */
+   Accumulate the differences of a block of eight words and test them
+   together, so that the loop closes with a single branch rather than one
+   per word.  A block that differs is left to the word loop, which reads
+   its words again and finds the first that differs; keeping the words of
+   the block live instead would take more registers than a leaf function
+   has to spare.  */
 static int
-memcmp_common_alignment (long int srcp1, long int srcp2, size_t len)
+memcmp_common_alignment (const op_t *p1, const op_t *p2, size_t len)
 {
-  op_t a0, a1;
-  op_t b0, b1;
-
-  switch (len % 4)
+  while (len >= 8)
     {
-    default: /* Avoid warning about uninitialized local variables.  */
-    case 2:
-      a0 = ((op_t *) srcp1)[0];
-      b0 = ((op_t *) srcp2)[0];
-      srcp1 -= 2 * OPSIZ;
-      srcp2 -= 2 * OPSIZ;
-      len += 2;
-      goto do1;
-    case 3:
-      a1 = ((op_t *) srcp1)[0];
-      b1 = ((op_t *) srcp2)[0];
-      srcp1 -= OPSIZ;
-      srcp2 -= OPSIZ;
-      len += 1;
-      goto do2;
-    case 0:
-      if (OP_T_THRES <= 3 * OPSIZ && len == 0)
-	return 0;
-      a0 = ((op_t *) srcp1)[0];
-      b0 = ((op_t *) srcp2)[0];
-      goto do3;
-    case 1:
-      a1 = ((op_t *) srcp1)[0];
-      b1 = ((op_t *) srcp2)[0];
-      srcp1 += OPSIZ;
-      srcp2 += OPSIZ;
-      len -= 1;
-      if (OP_T_THRES <= 3 * OPSIZ && len == 0)
-	goto do0;
-      /* Fall through.  */
+      op_t d = ((p1[0] ^ p2[0]) | (p1[1] ^ p2[1])
+		| (p1[2] ^ p2[2]) | (p1[3] ^ p2[3])
+		| (p1[4] ^ p2[4]) | (p1[5] ^ p2[5])
+		| (p1[6] ^ p2[6]) | (p1[7] ^ p2[7]));
+      if (d != 0)
+	break;
+      p1 += 8;
+      p2 += 8;
+      len -= 8;
     }
 
-  do
+  while (len != 0)
     {
-      a0 = ((op_t *) srcp1)[0];
-      b0 = ((op_t *) srcp2)[0];
-      if (a1 != b1)
-	return CMP_LT_OR_GT (a1, b1);
-
-    do3:
-      a1 = ((op_t *) srcp1)[1];
-      b1 = ((op_t *) srcp2)[1];
+      op_t a0 = *p1++, b0 = *p2++;
       if (a0 != b0)
 	return CMP_LT_OR_GT (a0, b0);
-
-    do2:
-      a0 = ((op_t *) srcp1)[2];
-      b0 = ((op_t *) srcp2)[2];
-      if (a1 != b1)
-	return CMP_LT_OR_GT (a1, b1);
-
-    do1:
-      a1 = ((op_t *) srcp1)[3];
-      b1 = ((op_t *) srcp2)[3];
-      if (a0 != b0)
-	return CMP_LT_OR_GT (a0, b0);
-
-      srcp1 += 4 * OPSIZ;
-      srcp2 += 4 * OPSIZ;
-      len -= 4;
+      len--;
     }
-  while (len != 0);
 
-  /* This is the right position for do0.  Please don't move
-     it into the loop.  */
- do0:
-  if (a1 != b1)
-    return CMP_LT_OR_GT (a1, b1);
   return 0;
 }
 
-static int memcmp_not_common_alignment (long, long, size_t) __THROW;
+/* memcmp_not_common_alignment -- Compare blocks at SRCP1 and P2 with LEN
+   `op_t' objects (not LEN bytes!).  P2 should be aligned for memory
+   operations on `op_t', but SRCP1 *should be unaligned*.
 
-/* memcmp_not_common_alignment -- Compare blocks at SRCP1 and SRCP2 with LEN
-   `op_t' objects (not LEN bytes!).  SRCP2 should be aligned for memory
-   operations on `op_t', but SRCP1 *should be unaligned*.  */
+   SRCP1 is read as the aligned words that cover it, each word compared
+   being merged from two of them.  The block loop compares four merged words
+   per branch, the way memcmp_common_alignment compares eight, and leaves a
+   block that differs to the word loop.  Both loops read the aligned word
+   that holds the last byte of SRCP1, and no further.  */
 static int
-memcmp_not_common_alignment (long int srcp1, long int srcp2, size_t len)
+memcmp_not_common_alignment (long int srcp1, const op_t *p2, size_t len)
 {
-  op_t a0, a1, a2, a3;
-  op_t b0, b1, b2, b3;
-  op_t x;
-  int shl, shr;
+  int shl = 8 * (srcp1 % OPSIZ);
+  int shr = 8 * OPSIZ - shl;
+  const op_t *p1 = (const op_t *) (srcp1 & -OPSIZ);
+  op_t a0 = p1[0];
 
-  /* Calculate how to shift a word read at the memory operation
-     aligned srcp1 to make it aligned for comparison.  */
-
-  shl = 8 * (srcp1 % OPSIZ);
-  shr = 8 * OPSIZ - shl;
-
-  /* Make SRCP1 aligned by rounding it down to the beginning of the `op_t'
-     it points in the middle of.  */
-  srcp1 &= -OPSIZ;
-
-  switch (len % 4)
+  while (len >= 4)
     {
-    default: /* Avoid warning about uninitialized local variables.  */
-    case 2:
-      a1 = ((op_t *) srcp1)[0];
-      a2 = ((op_t *) srcp1)[1];
-      b2 = ((op_t *) srcp2)[0];
-      srcp1 -= 1 * OPSIZ;
-      srcp2 -= 2 * OPSIZ;
-      len += 2;
-      goto do1;
-    case 3:
-      a0 = ((op_t *) srcp1)[0];
-      a1 = ((op_t *) srcp1)[1];
-      b1 = ((op_t *) srcp2)[0];
-      srcp2 -= 1 * OPSIZ;
-      len += 1;
-      goto do2;
-    case 0:
-      if (OP_T_THRES <= 3 * OPSIZ && len == 0)
-	return 0;
-      a3 = ((op_t *) srcp1)[0];
-      a0 = ((op_t *) srcp1)[1];
-      b0 = ((op_t *) srcp2)[0];
-      srcp1 += 1 * OPSIZ;
-      goto do3;
-    case 1:
-      a2 = ((op_t *) srcp1)[0];
-      a3 = ((op_t *) srcp1)[1];
-      b3 = ((op_t *) srcp2)[0];
-      srcp1 += 2 * OPSIZ;
-      srcp2 += 1 * OPSIZ;
-      len -= 1;
-      if (OP_T_THRES <= 3 * OPSIZ && len == 0)
-	goto do0;
-      /* Fall through.  */
-    }
-
-  do
-    {
-      a0 = ((op_t *) srcp1)[0];
-      b0 = ((op_t *) srcp2)[0];
-      x = MERGE(a2, shl, a3, shr);
-      if (x != b3)
-	return CMP_LT_OR_GT (x, b3);
-
-    do3:
-      a1 = ((op_t *) srcp1)[1];
-      b1 = ((op_t *) srcp2)[1];
-      x = MERGE(a3, shl, a0, shr);
-      if (x != b0)
-	return CMP_LT_OR_GT (x, b0);
-
-    do2:
-      a2 = ((op_t *) srcp1)[2];
-      b2 = ((op_t *) srcp2)[2];
-      x = MERGE(a0, shl, a1, shr);
-      if (x != b1)
-	return CMP_LT_OR_GT (x, b1);
-
-    do1:
-      a3 = ((op_t *) srcp1)[3];
-      b3 = ((op_t *) srcp2)[3];
-      x = MERGE(a1, shl, a2, shr);
-      if (x != b2)
-	return CMP_LT_OR_GT (x, b2);
-
-      srcp1 += 4 * OPSIZ;
-      srcp2 += 4 * OPSIZ;
+      op_t a1 = p1[1], a2 = p1[2], a3 = p1[3], a4 = p1[4];
+      op_t d = ((MERGE (a0, shl, a1, shr) ^ p2[0])
+		| (MERGE (a1, shl, a2, shr) ^ p2[1])
+		| (MERGE (a2, shl, a3, shr) ^ p2[2])
+		| (MERGE (a3, shl, a4, shr) ^ p2[3]));
+      if (d != 0)
+	break;
+      a0 = a4;
+      p1 += 4;
+      p2 += 4;
       len -= 4;
     }
-  while (len != 0);
 
-  /* This is the right position for do0.  Please don't move
-     it into the loop.  */
- do0:
-  x = MERGE(a2, shl, a3, shr);
-  if (x != b3)
-    return CMP_LT_OR_GT (x, b3);
+  while (len != 0)
+    {
+      op_t a1 = p1[1];
+      op_t x = MERGE (a0, shl, a1, shr);
+      if (x != *p2)
+	return CMP_LT_OR_GT (x, *p2);
+      a0 = a1;
+      p1++;
+      p2++;
+      len--;
+    }
+
   return 0;
 }
 
@@ -323,9 +218,11 @@ MEMCMP (const void *s1, const void *s2, size_t len)
 	 aligned compare or need to shuffle bits.  */
 
       if (srcp1 % OPSIZ == 0)
-	res = memcmp_common_alignment (srcp1, srcp2, len / OPSIZ);
+	res = memcmp_common_alignment ((const op_t *) srcp1,
+				       (const op_t *) srcp2, len / OPSIZ);
       else
-	res = memcmp_not_common_alignment (srcp1, srcp2, len / OPSIZ);
+	res = memcmp_not_common_alignment (srcp1, (const op_t *) srcp2,
+					   len / OPSIZ);
       if (res != 0)
 	return res;
 
