@@ -24,6 +24,13 @@
 /* Machines whose hardware prefetcher already covers a linear scan define
    these as no-ops.  */
 
+/* Below this length a hint issued from inside a loop aims past the end of
+   the buffer, where it can only cost instructions and pull in lines the
+   caller never touches.  Loops leave the hints out below it.  */
+#ifndef STRING_PREFETCH_MIN
+# define STRING_PREFETCH_MIN 0
+#endif
+
 static __always_inline void
 string_prefetch_initial (const void *s, size_t len)
 {

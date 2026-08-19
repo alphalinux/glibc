@@ -34,6 +34,7 @@
 
 # include <memcopy.h>
 # include <endian.h>
+# include <string-prefetch.h>
 
 # if __BYTE_ORDER == __BIG_ENDIAN
 #  define WORDS_BIGENDIAN
@@ -113,9 +114,11 @@ memcmp_bytes (op_t a, op_t b)
    per word.  A block that differs is left to the word loop, which reads
    its words again and finds the first that differs; keeping the words of
    the block live instead would take more registers than a leaf function
-   has to spare.  */
-static int
-memcmp_common_alignment (const op_t *p1, const op_t *p2, size_t len)
+   has to spare.  HINT says whether to hint the next lines of both blocks
+   ahead; it is a constant in each copy of the loop.  */
+static __always_inline int
+memcmp_common_alignment (const op_t *p1, const op_t *p2, size_t len,
+			 const int hint)
 {
   while (len >= 8)
     {
@@ -128,6 +131,11 @@ memcmp_common_alignment (const op_t *p1, const op_t *p2, size_t len)
       p1 += 8;
       p2 += 8;
       len -= 8;
+      if (hint)
+	{
+	  string_prefetch (p1);
+	  string_prefetch (p2);
+	}
     }
 
   while (len != 0)
@@ -150,8 +158,9 @@ memcmp_common_alignment (const op_t *p1, const op_t *p2, size_t len)
    per branch, the way memcmp_common_alignment compares eight, and leaves a
    block that differs to the word loop.  Both loops read the aligned word
    that holds the last byte of SRCP1, and no further.  */
-static int
-memcmp_not_common_alignment (long int srcp1, const op_t *p2, size_t len)
+static __always_inline int
+memcmp_not_common_alignment (long int srcp1, const op_t *p2, size_t len,
+			     const int hint)
 {
   int shl = 8 * (srcp1 % OPSIZ);
   int shr = 8 * OPSIZ - shl;
@@ -171,6 +180,11 @@ memcmp_not_common_alignment (long int srcp1, const op_t *p2, size_t len)
       p1 += 4;
       p2 += 4;
       len -= 4;
+      if (hint)
+	{
+	  string_prefetch (p1);
+	  string_prefetch (p2);
+	}
     }
 
   while (len != 0)
@@ -217,12 +231,23 @@ MEMCMP (const void *s1, const void *s2, size_t len)
 	 SRCP1 alignment determines if we can do a simple,
 	 aligned compare or need to shuffle bits.  */
 
+      string_prefetch_initial ((const void *) srcp1, len);
+      string_prefetch_initial ((const void *) srcp2, len);
+
+      /* A hint issued from inside a loop aims a prefetch distance ahead;
+	 leave the hints out when the block is too short for one to land
+	 inside it.  Each loop is instantiated with and without them, so
+	 that the choice is made once here rather than once per trip.  */
+      const op_t *p2 = (const op_t *) srcp2;
+      size_t words = len / OPSIZ;
       if (srcp1 % OPSIZ == 0)
-	res = memcmp_common_alignment ((const op_t *) srcp1,
-				       (const op_t *) srcp2, len / OPSIZ);
+	res = (len >= STRING_PREFETCH_MIN
+	       ? memcmp_common_alignment ((const op_t *) srcp1, p2, words, 1)
+	       : memcmp_common_alignment ((const op_t *) srcp1, p2, words, 0));
       else
-	res = memcmp_not_common_alignment (srcp1, (const op_t *) srcp2,
-					   len / OPSIZ);
+	res = (len >= STRING_PREFETCH_MIN
+	       ? memcmp_not_common_alignment (srcp1, p2, words, 1)
+	       : memcmp_not_common_alignment (srcp1, p2, words, 0));
       if (res != 0)
 	return res;
 
