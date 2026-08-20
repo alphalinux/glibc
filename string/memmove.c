@@ -39,6 +39,79 @@
 #define MEMMOVE memmove
 #endif
 
+/* Copy eight words a trip, loading the whole block before storing any of
+   it so that the loads issue back to back.  HINT is a constant: on a short
+   copy the caller passes zero, because a hint aimed a prefetch distance
+   ahead would reach past the end of the buffer.  */
+#define COPY_EIGHT_WORDS(hint)						      \
+  while (len >= 8 * OPSIZ)						      \
+    {									      \
+      op_t a0 = ((op_t *) srcp)[0];					      \
+      op_t a1 = ((op_t *) srcp)[1];					      \
+      op_t a2 = ((op_t *) srcp)[2];					      \
+      op_t a3 = ((op_t *) srcp)[3];					      \
+      op_t a4 = ((op_t *) srcp)[4];					      \
+      op_t a5 = ((op_t *) srcp)[5];					      \
+      op_t a6 = ((op_t *) srcp)[6];					      \
+      op_t a7 = ((op_t *) srcp)[7];					      \
+									      \
+      if (hint)								      \
+	{								      \
+	  string_prefetch ((const void *) srcp);			      \
+	  string_prefetch_store ((void *) dstp);			      \
+	}								      \
+									      \
+      ((op_t *) dstp)[0] = a0;						      \
+      ((op_t *) dstp)[1] = a1;						      \
+      ((op_t *) dstp)[2] = a2;						      \
+      ((op_t *) dstp)[3] = a3;						      \
+      ((op_t *) dstp)[4] = a4;						      \
+      ((op_t *) dstp)[5] = a5;						      \
+      ((op_t *) dstp)[6] = a6;						      \
+      ((op_t *) dstp)[7] = a7;						      \
+									      \
+      srcp += 8 * OPSIZ;						      \
+      dstp += 8 * OPSIZ;						      \
+      len -= 8 * OPSIZ;							      \
+    }
+
+/* The same for a source that is not aligned: read whole words and shift
+   each pair of them together.  */
+#define MERGE_EIGHT_WORDS(hint)						      \
+  while (len >= 8 * OPSIZ)						      \
+    {									      \
+      op_t b0 = sw[1];							      \
+      op_t b1 = sw[2];							      \
+      op_t b2 = sw[3];							      \
+      op_t b3 = sw[4];							      \
+      op_t b4 = sw[5];							      \
+      op_t b5 = sw[6];							      \
+      op_t b6 = sw[7];							      \
+      op_t b7 = sw[8];							      \
+									      \
+      if (hint)								      \
+	{								      \
+	  string_prefetch ((const void *) sw);				      \
+	  string_prefetch_store ((void *) dstp);			      \
+	}								      \
+									      \
+      ((op_t *) dstp)[0] = MERGE (a0, sh_1, b0, sh_2);			      \
+      ((op_t *) dstp)[1] = MERGE (b0, sh_1, b1, sh_2);			      \
+      ((op_t *) dstp)[2] = MERGE (b1, sh_1, b2, sh_2);			      \
+      ((op_t *) dstp)[3] = MERGE (b2, sh_1, b3, sh_2);			      \
+      ((op_t *) dstp)[4] = MERGE (b3, sh_1, b4, sh_2);			      \
+      ((op_t *) dstp)[5] = MERGE (b4, sh_1, b5, sh_2);			      \
+      ((op_t *) dstp)[6] = MERGE (b5, sh_1, b6, sh_2);			      \
+      ((op_t *) dstp)[7] = MERGE (b6, sh_1, b7, sh_2);			      \
+									      \
+      a0 = b7;								      \
+      sw += 8;								      \
+      dstp += 8 * OPSIZ;						      \
+      srcp += 8 * OPSIZ;						      \
+      len -= 8 * OPSIZ;							      \
+    }
+
+
 rettype
 inhibit_loop_to_libcall
 MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
@@ -106,33 +179,10 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 	      string_prefetch_initial ((const void *) srcp, len);
 	      string_prefetch_store_initial ((void *) dstp, len);
 
-	      while (len >= 8 * OPSIZ)
-		{
-		  op_t a0 = ((op_t *) srcp)[0];
-		  op_t a1 = ((op_t *) srcp)[1];
-		  op_t a2 = ((op_t *) srcp)[2];
-		  op_t a3 = ((op_t *) srcp)[3];
-		  op_t a4 = ((op_t *) srcp)[4];
-		  op_t a5 = ((op_t *) srcp)[5];
-		  op_t a6 = ((op_t *) srcp)[6];
-		  op_t a7 = ((op_t *) srcp)[7];
-
-		  string_prefetch ((const void *) srcp);
-		  string_prefetch_store ((void *) dstp);
-
-		  ((op_t *) dstp)[0] = a0;
-		  ((op_t *) dstp)[1] = a1;
-		  ((op_t *) dstp)[2] = a2;
-		  ((op_t *) dstp)[3] = a3;
-		  ((op_t *) dstp)[4] = a4;
-		  ((op_t *) dstp)[5] = a5;
-		  ((op_t *) dstp)[6] = a6;
-		  ((op_t *) dstp)[7] = a7;
-
-		  srcp += 8 * OPSIZ;
-		  dstp += 8 * OPSIZ;
-		  len -= 8 * OPSIZ;
-		}
+	      if (len >= STRING_PREFETCH_MIN)
+		COPY_EIGHT_WORDS (1)
+	      else
+		COPY_EIGHT_WORDS (0)
 
 	      if (len >= 4 * OPSIZ)
 		{
@@ -171,35 +221,10 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 	      string_prefetch_initial ((const void *) sw, len);
 	      string_prefetch_store_initial ((void *) dstp, len);
 
-	      while (len >= 8 * OPSIZ)
-		{
-		  op_t b0 = sw[1];
-		  op_t b1 = sw[2];
-		  op_t b2 = sw[3];
-		  op_t b3 = sw[4];
-		  op_t b4 = sw[5];
-		  op_t b5 = sw[6];
-		  op_t b6 = sw[7];
-		  op_t b7 = sw[8];
-
-		  string_prefetch ((const void *) sw);
-		  string_prefetch_store ((void *) dstp);
-
-		  ((op_t *) dstp)[0] = MERGE (a0, sh_1, b0, sh_2);
-		  ((op_t *) dstp)[1] = MERGE (b0, sh_1, b1, sh_2);
-		  ((op_t *) dstp)[2] = MERGE (b1, sh_1, b2, sh_2);
-		  ((op_t *) dstp)[3] = MERGE (b2, sh_1, b3, sh_2);
-		  ((op_t *) dstp)[4] = MERGE (b3, sh_1, b4, sh_2);
-		  ((op_t *) dstp)[5] = MERGE (b4, sh_1, b5, sh_2);
-		  ((op_t *) dstp)[6] = MERGE (b5, sh_1, b6, sh_2);
-		  ((op_t *) dstp)[7] = MERGE (b6, sh_1, b7, sh_2);
-
-		  a0 = b7;
-		  sw += 8;
-		  dstp += 8 * OPSIZ;
-		  srcp += 8 * OPSIZ;
-		  len -= 8 * OPSIZ;
-		}
+	      if (len >= STRING_PREFETCH_MIN)
+		MERGE_EIGHT_WORDS (1)
+	      else
+		MERGE_EIGHT_WORDS (0)
 
 	      while (len >= OPSIZ)
 		{

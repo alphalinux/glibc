@@ -48,6 +48,15 @@
 # define STRING_PREFETCH_MIN	(2 * STRING_PREFETCH_AHEAD)
 #endif
 
+/* An Alpha without BWX has no byte store at all, and even with it a run of
+   byte stores to a word already in cache costs more than the load, mask
+   and store of the whole word.  To a word that misses, the load has to
+   wait for the line where the byte stores would not.  This is what
+   sysdeps/alpha/memset.S has always done.  */
+#ifndef STRING_SET_MASKED_PARTIAL
+# define STRING_SET_MASKED_PARTIAL 1
+#endif
+
 static __always_inline void
 string_prefetch_initial (const void *s, size_t len)
 {

@@ -46,6 +46,20 @@
 # define STRING_PREFETCH_MIN 0
 #endif
 
+/* Set to one on machines with no unaligned store, where filling the odd
+   bytes at the ends of a memset with a read-modify-write of the whole word
+   beats storing them one at a time.
+
+   This reads and writes back the bytes of the first and last word that lie
+   outside the destination.  The values do not change, but the stores are
+   real: they race with a concurrent writer of the neighboring bytes, and a
+   memory checker sees a write past the object.  Only turn it on for a
+   machine whose own assembly already does this, so that nothing is losing a
+   guarantee it used to have.  */
+#ifndef STRING_SET_MASKED_PARTIAL
+# define STRING_SET_MASKED_PARTIAL 0
+#endif
+
 static __always_inline void
 string_prefetch_initial (const void *s, size_t len)
 {
