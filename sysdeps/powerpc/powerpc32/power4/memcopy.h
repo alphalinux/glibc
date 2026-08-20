@@ -108,3 +108,10 @@
 /* The powerpc memcpy implementation is safe to use for memmove.  */
 #undef MEMCPY_OK_FOR_FWD_MEMMOVE
 #define MEMCPY_OK_FOR_FWD_MEMMOVE 1
+
+/* Keep memmove calling the WORD_COPY macros.  The multiarch memmove built
+   here redirects _wordcopy_bwd_aligned and _wordcopy_bwd_dest_aligned to a
+   per-processor variant, and word loops written out inside memmove would
+   never reach them.  */
+#undef MEMCOPY_INLINE_WORD_LOOPS
+#define MEMCOPY_INLINE_WORD_LOOPS	0

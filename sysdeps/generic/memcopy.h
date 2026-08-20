@@ -105,6 +105,11 @@ typedef unsigned char byte;
 	}								      \
     } while (0)
 
+/* Ports that replace the word loops below with definitions of their own
+   clear this, and memcpy and memmove then call the macros rather than
+   running the word loops they have inline.  */
+#define MEMCOPY_INLINE_WORD_LOOPS	1
+
 /* Copy *up to* NBYTES bytes from SRC_BP to DST_BP, with
    the assumption that DST_BP is aligned on an OPSIZ multiple.  If
    not all bytes could be easily copied, store remaining number of bytes

@@ -19,6 +19,7 @@
 
 #include <string.h>
 #include <memcopy.h>
+#include <string-prefetch.h>
 
 #ifndef MEMCPY
 # define MEMCPY memcpy
@@ -32,8 +33,21 @@ MEMCPY (void *dstpp, const void *srcpp, size_t len)
 
   /* Copy from the beginning to the end.  */
 
+  /* A short copy between two aligned pointers is all the work the word
+     loop below would do, without any of its setup.  */
+  if (MEMCOPY_INLINE_WORD_LOOPS && len < 8 * OPSIZ
+      && ((dstp | srcp) % OPSIZ) == 0)
+    {
+      while (len >= OPSIZ)
+	{
+	  ((op_t *) dstp)[0] = ((op_t *) srcp)[0];
+	  srcp += OPSIZ;
+	  dstp += OPSIZ;
+	  len -= OPSIZ;
+	}
+    }
   /* If there not too few bytes to copy, use word copy.  */
-  if (len >= OP_T_THRES)
+  else if (len >= OP_T_THRES)
     {
       /* Copy just a few bytes to make DSTP aligned.  */
       len -= (-dstp) % OPSIZ;
@@ -48,7 +62,140 @@ MEMCPY (void *dstpp, const void *srcpp, size_t len)
 	 DSTP.  Number of bytes remaining is put in the third argument,
 	 i.e. in LEN.  This number may vary from machine to machine.  */
 
+#if MEMCOPY_INLINE_WORD_LOOPS
+      if (srcp % OPSIZ == 0)
+	{
+	  /* Both pointers are aligned.  Copy a block of eight words a
+	     trip, loading the whole block before storing any of it so the
+	     loads issue back to back, and hint both streams ahead on the
+	     machines that need software prefetch.  */
+	  /* Line the destination up with a cache line so that each block of
+	     stores below covers whole lines.  */
+	  if (STRING_COPY_BLOCK_ALIGN > OPSIZ && len >= STRING_COPY_BLOCK_MIN)
+	    while (len >= 8 * OPSIZ && dstp % STRING_COPY_BLOCK_ALIGN != 0)
+	      {
+		((op_t *) dstp)[0] = ((op_t *) srcp)[0];
+		srcp += OPSIZ;
+		dstp += OPSIZ;
+		len -= OPSIZ;
+	      }
+
+	  string_prefetch_initial ((const void *) srcp, len);
+	  string_prefetch_store_initial ((void *) dstp, len);
+
+	  while (len >= 8 * OPSIZ)
+	    {
+	      op_t a0 = ((op_t *) srcp)[0];
+	      op_t a1 = ((op_t *) srcp)[1];
+	      op_t a2 = ((op_t *) srcp)[2];
+	      op_t a3 = ((op_t *) srcp)[3];
+	      op_t a4 = ((op_t *) srcp)[4];
+	      op_t a5 = ((op_t *) srcp)[5];
+	      op_t a6 = ((op_t *) srcp)[6];
+	      op_t a7 = ((op_t *) srcp)[7];
+
+	      string_prefetch ((const void *) srcp);
+	      string_prefetch_store ((void *) dstp);
+
+	      ((op_t *) dstp)[0] = a0;
+	      ((op_t *) dstp)[1] = a1;
+	      ((op_t *) dstp)[2] = a2;
+	      ((op_t *) dstp)[3] = a3;
+	      ((op_t *) dstp)[4] = a4;
+	      ((op_t *) dstp)[5] = a5;
+	      ((op_t *) dstp)[6] = a6;
+	      ((op_t *) dstp)[7] = a7;
+
+	      srcp += 8 * OPSIZ;
+	      dstp += 8 * OPSIZ;
+	      len -= 8 * OPSIZ;
+	    }
+
+	  if (len >= 4 * OPSIZ)
+	    {
+	      op_t a0 = ((op_t *) srcp)[0];
+	      op_t a1 = ((op_t *) srcp)[1];
+	      op_t a2 = ((op_t *) srcp)[2];
+	      op_t a3 = ((op_t *) srcp)[3];
+
+	      ((op_t *) dstp)[0] = a0;
+	      ((op_t *) dstp)[1] = a1;
+	      ((op_t *) dstp)[2] = a2;
+	      ((op_t *) dstp)[3] = a3;
+
+	      srcp += 4 * OPSIZ;
+	      dstp += 4 * OPSIZ;
+	      len -= 4 * OPSIZ;
+	    }
+
+	  while (len >= OPSIZ)
+	    {
+	      ((op_t *) dstp)[0] = ((op_t *) srcp)[0];
+	      srcp += OPSIZ;
+	      dstp += OPSIZ;
+	      len -= OPSIZ;
+	    }
+	}
+      else
+	{
+	  /* SRCP is not aligned.  Read whole words from the source and
+	     shift each pair together, rather than calling out to the
+	     wordcopy helper: keeping every path inline lets MEMCPY stay a
+	     leaf function, which is worth several cycles on every short
+	     copy.  */
+	  int sh_1 = 8 * (srcp % OPSIZ);
+	  int sh_2 = 8 * OPSIZ - sh_1;
+	  const op_t *sw = (const op_t *) (srcp & -(long int) OPSIZ);
+	  op_t a0 = sw[0];
+
+	  string_prefetch_initial ((const void *) sw, len);
+	  string_prefetch_store_initial ((void *) dstp, len);
+
+	  while (len >= 8 * OPSIZ)
+	    {
+	      op_t b0 = sw[1];
+	      op_t b1 = sw[2];
+	      op_t b2 = sw[3];
+	      op_t b3 = sw[4];
+	      op_t b4 = sw[5];
+	      op_t b5 = sw[6];
+	      op_t b6 = sw[7];
+	      op_t b7 = sw[8];
+
+	      string_prefetch ((const void *) sw);
+	      string_prefetch_store ((void *) dstp);
+
+	      ((op_t *) dstp)[0] = MERGE (a0, sh_1, b0, sh_2);
+	      ((op_t *) dstp)[1] = MERGE (b0, sh_1, b1, sh_2);
+	      ((op_t *) dstp)[2] = MERGE (b1, sh_1, b2, sh_2);
+	      ((op_t *) dstp)[3] = MERGE (b2, sh_1, b3, sh_2);
+	      ((op_t *) dstp)[4] = MERGE (b3, sh_1, b4, sh_2);
+	      ((op_t *) dstp)[5] = MERGE (b4, sh_1, b5, sh_2);
+	      ((op_t *) dstp)[6] = MERGE (b5, sh_1, b6, sh_2);
+	      ((op_t *) dstp)[7] = MERGE (b6, sh_1, b7, sh_2);
+
+	      a0 = b7;
+	      sw += 8;
+	      dstp += 8 * OPSIZ;
+	      srcp += 8 * OPSIZ;
+	      len -= 8 * OPSIZ;
+	    }
+
+	  while (len >= OPSIZ)
+	    {
+	      op_t a1 = sw[1];
+
+	      ((op_t *) dstp)[0] = MERGE (a0, sh_1, a1, sh_2);
+	      a0 = a1;
+	      sw += 1;
+	      dstp += OPSIZ;
+	      srcp += OPSIZ;
+	      len -= OPSIZ;
+	    }
+	}
+#else
       WORD_COPY_FWD (dstp, srcp, len, len);
+#endif
 
       /* Fall out and copy the tail.  */
     }

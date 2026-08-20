@@ -92,3 +92,8 @@
 		    "0" (dst_ep), "1" (src_ep), "2" (nbytes) :		\
 		    "ax", "dx");					\
     } while (0)
+
+/* The word loops here are the machine's own, so memcpy and memmove must go
+   through the macros above.  */
+#undef MEMCOPY_INLINE_WORD_LOOPS
+#define MEMCOPY_INLINE_WORD_LOOPS	0
