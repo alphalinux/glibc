@@ -69,6 +69,39 @@ MEMSET (void *dstpp, int c, size_t len)
 	/* Do the shift in two steps to avoid warning if long has 32 bits.  */
 	cccc |= (cccc << 16) << 16;
 
+      /* A short set is a partial word at either end and a few whole words
+	 between them; none of the blocking below can help it.  */
+      if (STRING_SET_MASKED_PARTIAL && len < 8 * OPSIZ)
+	{
+	  if (dstp % OPSIZ != 0)
+	    {
+	      size_t skip = dstp % OPSIZ;
+	      op_t *w = (op_t *) (dstp - skip);
+	      op_t keep = STRING_LOW_BYTES_MASK (skip);
+
+	      *w = (*w & keep) | (cccc & ~keep);
+	      len -= OPSIZ - skip;
+	      dstp += OPSIZ - skip;
+	    }
+
+	  while (len >= OPSIZ)
+	    {
+	      ((op_t *) dstp)[0] = cccc;
+	      dstp += OPSIZ;
+	      len -= OPSIZ;
+	    }
+
+	  if (len > 0)
+	    {
+	      op_t *w = (op_t *) dstp;
+	      op_t fill = STRING_LOW_BYTES_MASK (len);
+
+	      *w = (*w & ~fill) | (cccc & fill);
+	    }
+
+	  return dstpp;
+	}
+
       /* There are at least some bytes to set.
 	 No need to test for LEN == 0 in this alignment loop.  */
       if (STRING_SET_MASKED_PARTIAL && dstp % OPSIZ != 0)
