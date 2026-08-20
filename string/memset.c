@@ -17,6 +17,7 @@
 
 #include <string.h>
 #include <memcopy.h>
+#include <string-prefetch.h>
 
 #ifndef MEMSET
 # define MEMSET memset
@@ -49,10 +50,22 @@ MEMSET (void *dstpp, int c, size_t len)
 	  len -= 1;
 	}
 
+      /* Line the destination up with a cache line so that each block of
+	 stores below covers whole lines.  */
+      if (STRING_COPY_BLOCK_ALIGN > OPSIZ && len >= STRING_COPY_BLOCK_MIN)
+	while (len >= 8 * OPSIZ && dstp % STRING_COPY_BLOCK_ALIGN != 0)
+	  {
+	    ((op_t *) dstp)[0] = cccc;
+	    dstp += OPSIZ;
+	    len -= OPSIZ;
+	  }
+
       /* Write 8 `op_t' per iteration until less than 8 `op_t' remain.  */
       xlen = len / (OPSIZ * 8);
+      string_prefetch_store_initial ((void *) dstp, len);
       while (xlen > 0)
 	{
+	  string_prefetch_store ((void *) dstp);
 	  ((op_t *) dstp)[0] = cccc;
 	  ((op_t *) dstp)[1] = cccc;
 	  ((op_t *) dstp)[2] = cccc;
@@ -65,6 +78,17 @@ MEMSET (void *dstpp, int c, size_t len)
 	  xlen -= 1;
 	}
       len %= OPSIZ * 8;
+
+      /* Write four `op_t' if that many remain, then one at a time.  */
+      if (len >= 4 * OPSIZ)
+	{
+	  ((op_t *) dstp)[0] = cccc;
+	  ((op_t *) dstp)[1] = cccc;
+	  ((op_t *) dstp)[2] = cccc;
+	  ((op_t *) dstp)[3] = cccc;
+	  dstp += 4 * OPSIZ;
+	  len -= 4 * OPSIZ;
+	}
 
       /* Write 1 `op_t' per iteration until less than OPSIZ bytes remain.  */
       xlen = len / OPSIZ;
