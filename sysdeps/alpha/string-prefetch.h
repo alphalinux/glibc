@@ -31,6 +31,16 @@
 # define STRING_PREFETCH_STRIDE	64
 #endif
 
+/* A store that covers only part of a cache line has to read the rest of it
+   first, so the unrolled copy and set loops line their destination up with
+   a 64 byte block before they start.  */
+#ifndef STRING_COPY_BLOCK_ALIGN
+# define STRING_COPY_BLOCK_ALIGN 64
+#endif
+#ifndef STRING_COPY_BLOCK_MIN
+# define STRING_COPY_BLOCK_MIN 1024
+#endif
+
 /* This header replaces the generic one, so it answers for every knob the
    generic one defines.  A hint aimed a prefetch distance ahead is worth
    issuing once there is at least that much left on either side of it.  */
@@ -41,7 +51,7 @@
 static __always_inline void
 string_prefetch_initial (const void *s, size_t len)
 {
-  if (len >= STRING_PREFETCH_AHEAD)
+  if (len >= 3 * STRING_PREFETCH_AHEAD)
     for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
 	 i += STRING_PREFETCH_STRIDE)
       __builtin_prefetch ((const char *) s + i, 0, 3);
@@ -51,6 +61,25 @@ static __always_inline void
 string_prefetch (const void *s)
 {
   __builtin_prefetch ((const char *) s + STRING_PREFETCH_AHEAD, 0, 3);
+}
+
+/* Stores need the line in a writeable state.  A prefetch with modify
+   intent (LDS to F31 on EV6 and later) fetches it that way, which keeps
+   the store from stalling on a read-for-ownership of its own.  */
+
+static __always_inline void
+string_prefetch_store_initial (void *s, size_t len)
+{
+  if (len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((char *) s + i, 1, 3);
+}
+
+static __always_inline void
+string_prefetch_store (void *s)
+{
+  __builtin_prefetch ((char *) s + STRING_PREFETCH_AHEAD, 1, 3);
 }
 
 #endif /* string-prefetch.h */
