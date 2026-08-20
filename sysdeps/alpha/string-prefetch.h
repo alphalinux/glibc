@@ -38,7 +38,7 @@
 # define STRING_COPY_BLOCK_ALIGN 64
 #endif
 #ifndef STRING_COPY_BLOCK_MIN
-# define STRING_COPY_BLOCK_MIN 1024
+# define STRING_COPY_BLOCK_MIN 256
 #endif
 
 /* This header replaces the generic one, so it answers for every knob the

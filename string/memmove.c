@@ -77,17 +77,13 @@
 
 /* The same for a source that is not aligned: read whole words and shift
    each pair of them together.  */
-#define MERGE_EIGHT_WORDS(hint)						      \
-  while (len >= 8 * OPSIZ)						      \
+#define MERGE_FOUR_WORDS(hint)						      \
+  while (len >= 4 * OPSIZ)						      \
     {									      \
       op_t b0 = sw[1];							      \
       op_t b1 = sw[2];							      \
       op_t b2 = sw[3];							      \
       op_t b3 = sw[4];							      \
-      op_t b4 = sw[5];							      \
-      op_t b5 = sw[6];							      \
-      op_t b6 = sw[7];							      \
-      op_t b7 = sw[8];							      \
 									      \
       if (hint)								      \
 	{								      \
@@ -99,16 +95,12 @@
       ((op_t *) dstp)[1] = MERGE (b0, sh_1, b1, sh_2);			      \
       ((op_t *) dstp)[2] = MERGE (b1, sh_1, b2, sh_2);			      \
       ((op_t *) dstp)[3] = MERGE (b2, sh_1, b3, sh_2);			      \
-      ((op_t *) dstp)[4] = MERGE (b3, sh_1, b4, sh_2);			      \
-      ((op_t *) dstp)[5] = MERGE (b4, sh_1, b5, sh_2);			      \
-      ((op_t *) dstp)[6] = MERGE (b5, sh_1, b6, sh_2);			      \
-      ((op_t *) dstp)[7] = MERGE (b6, sh_1, b7, sh_2);			      \
 									      \
-      a0 = b7;								      \
-      sw += 8;								      \
-      dstp += 8 * OPSIZ;						      \
-      srcp += 8 * OPSIZ;						      \
-      len -= 8 * OPSIZ;							      \
+      a0 = b3;								      \
+      sw += 4;								      \
+      dstp += 4 * OPSIZ;						      \
+      srcp += 4 * OPSIZ;						      \
+      len -= 4 * OPSIZ;							      \
     }
 
 
@@ -128,11 +120,49 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 #if MEMCPY_OK_FOR_FWD_MEMMOVE
       dest = memcpy (dest, src, len);
 #else
-      /* A short copy between two aligned pointers is all the work the word
-	 loop below would do, without any of its setup.  */
-      if (MEMCOPY_INLINE_WORD_LOOPS && len < 8 * OPSIZ
-	  && ((dstp | srcp) % OPSIZ) == 0)
+      /* Whole words between two aligned pointers: the common case, and one
+	 that needs none of the alignment work below.  A move long enough
+	 for the kernel to do it by page is sent the long way round, so
+	 that PAGE_COPY_FWD_MAYBE still sees it.  */
+      if (MEMCOPY_INLINE_WORD_LOOPS
+	  && (!PAGE_COPY_THRESHOLD || len < PAGE_COPY_THRESHOLD)
+	  && ((dstp | srcp | len) % OPSIZ) == 0)
 	{
+	  if (STRING_COPY_BLOCK_ALIGN > OPSIZ && len >= STRING_COPY_BLOCK_MIN)
+	    while (len >= 8 * OPSIZ && dstp % STRING_COPY_BLOCK_ALIGN != 0)
+	      {
+		((op_t *) dstp)[0] = ((op_t *) srcp)[0];
+		srcp += OPSIZ;
+		dstp += OPSIZ;
+		len -= OPSIZ;
+	      }
+
+	  if (len >= STRING_PREFETCH_MIN)
+	    {
+	      string_prefetch_initial ((const void *) srcp, len);
+	      string_prefetch_store_initial ((void *) dstp, len);
+	      COPY_EIGHT_WORDS (1)
+	    }
+	  else
+	    COPY_EIGHT_WORDS (0)
+
+	  if (len >= 4 * OPSIZ)
+	    {
+	      op_t a0 = ((op_t *) srcp)[0];
+	      op_t a1 = ((op_t *) srcp)[1];
+	      op_t a2 = ((op_t *) srcp)[2];
+	      op_t a3 = ((op_t *) srcp)[3];
+
+	      ((op_t *) dstp)[0] = a0;
+	      ((op_t *) dstp)[1] = a1;
+	      ((op_t *) dstp)[2] = a2;
+	      ((op_t *) dstp)[3] = a3;
+
+	      srcp += 4 * OPSIZ;
+	      dstp += 4 * OPSIZ;
+	      len -= 4 * OPSIZ;
+	    }
+
 	  while (len >= OPSIZ)
 	    {
 	      ((op_t *) dstp)[0] = ((op_t *) srcp)[0];
@@ -140,6 +170,8 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 	      dstp += OPSIZ;
 	      len -= OPSIZ;
 	    }
+
+	  RETURN (dest);
 	}
       /* If there not too few bytes to copy, use word copy.  */
       else if (len >= OP_T_THRES)
@@ -222,9 +254,24 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 	      string_prefetch_store_initial ((void *) dstp, len);
 
 	      if (len >= STRING_PREFETCH_MIN)
-		MERGE_EIGHT_WORDS (1)
+		MERGE_FOUR_WORDS (1)
 	      else
-		MERGE_EIGHT_WORDS (0)
+		MERGE_FOUR_WORDS (0)
+
+	      if (len >= 2 * OPSIZ)
+		{
+		  op_t b0 = sw[1];
+		  op_t b1 = sw[2];
+
+		  ((op_t *) dstp)[0] = MERGE (a0, sh_1, b0, sh_2);
+		  ((op_t *) dstp)[1] = MERGE (b0, sh_1, b1, sh_2);
+
+		  a0 = b1;
+		  sw += 2;
+		  dstp += 2 * OPSIZ;
+		  srcp += 2 * OPSIZ;
+		  len -= 2 * OPSIZ;
+		}
 
 	      while (len >= OPSIZ)
 		{

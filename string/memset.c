@@ -126,7 +126,7 @@ MEMSET (void *dstpp, int c, size_t len)
 
       /* Line the destination up with a cache line so that each block of
 	 stores below covers whole lines.  */
-      if (STRING_COPY_BLOCK_ALIGN > OPSIZ && len >= STRING_COPY_BLOCK_MIN)
+      if (STRING_COPY_BLOCK_ALIGN > OPSIZ && len >= 4 * STRING_COPY_BLOCK_MIN)
 	while (len >= 8 * OPSIZ && dstp % STRING_COPY_BLOCK_ALIGN != 0)
 	  {
 	    ((op_t *) dstp)[0] = cccc;
