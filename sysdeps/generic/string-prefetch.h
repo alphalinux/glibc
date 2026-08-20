@@ -24,6 +24,21 @@
 /* Machines whose hardware prefetcher already covers a linear scan define
    these as no-ops.  */
 
+/* Copy loops align the destination to this many bytes before entering the
+   unrolled block, so that a block of stores lands in whole cache lines.
+   One means the machine does not care.  The uses test it against OPSIZ
+   before taking the destination modulo it; zero would draw a division
+   by zero warning even behind that test.  */
+#ifndef STRING_COPY_BLOCK_ALIGN
+# define STRING_COPY_BLOCK_ALIGN 1
+#endif
+
+/* Lining the destination up costs a few single word stores, so only do it
+   for copies long enough to earn it back.  */
+#ifndef STRING_COPY_BLOCK_MIN
+# define STRING_COPY_BLOCK_MIN 1024
+#endif
+
 /* Below this length a hint issued from inside a loop aims past the end of
    the buffer, where it can only cost instructions and pull in lines the
    caller never touches.  Loops leave the hints out below it.  */
@@ -38,6 +53,16 @@ string_prefetch_initial (const void *s, size_t len)
 
 static __always_inline void
 string_prefetch (const void *s)
+{
+}
+
+static __always_inline void
+string_prefetch_store_initial (void *s, size_t len)
+{
+}
+
+static __always_inline void
+string_prefetch_store (void *s)
 {
 }
 
