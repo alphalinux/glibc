@@ -104,6 +104,67 @@
     }
 
 
+/* The same two blocks walking down towards lower addresses.  DSTP and SRCP
+   point one past the end of what is left to copy.  */
+#define COPY_EIGHT_WORDS_BWD(hint)					      \
+  while (len >= 8 * OPSIZ)						      \
+    {									      \
+      op_t a0 = ((const op_t *) srcp)[-1];				      \
+      op_t a1 = ((const op_t *) srcp)[-2];				      \
+      op_t a2 = ((const op_t *) srcp)[-3];				      \
+      op_t a3 = ((const op_t *) srcp)[-4];				      \
+      op_t a4 = ((const op_t *) srcp)[-5];				      \
+      op_t a5 = ((const op_t *) srcp)[-6];				      \
+      op_t a6 = ((const op_t *) srcp)[-7];				      \
+      op_t a7 = ((const op_t *) srcp)[-8];				      \
+									      \
+      if (hint)								      \
+	{								      \
+	  string_prefetch_bwd ((const void *) srcp);			      \
+	  string_prefetch_store_bwd ((void *) dstp);			      \
+	}								      \
+									      \
+      ((op_t *) dstp)[-1] = a0;						      \
+      ((op_t *) dstp)[-2] = a1;						      \
+      ((op_t *) dstp)[-3] = a2;						      \
+      ((op_t *) dstp)[-4] = a3;						      \
+      ((op_t *) dstp)[-5] = a4;						      \
+      ((op_t *) dstp)[-6] = a5;						      \
+      ((op_t *) dstp)[-7] = a6;						      \
+      ((op_t *) dstp)[-8] = a7;						      \
+									      \
+      srcp -= 8 * OPSIZ;						      \
+      dstp -= 8 * OPSIZ;						      \
+      len -= 8 * OPSIZ;							      \
+    }
+
+#define MERGE_FOUR_WORDS_BWD(hint)					      \
+  while (len >= 4 * OPSIZ)						      \
+    {									      \
+      op_t b0 = sw[-1];							      \
+      op_t b1 = sw[-2];							      \
+      op_t b2 = sw[-3];							      \
+      op_t b3 = sw[-4];							      \
+									      \
+      if (hint)								      \
+	{								      \
+	  string_prefetch_bwd ((const void *) sw);			      \
+	  string_prefetch_store_bwd ((void *) dstp);			      \
+	}								      \
+									      \
+      ((op_t *) dstp)[-1] = MERGE (b0, sh_1, a1, sh_2);			      \
+      ((op_t *) dstp)[-2] = MERGE (b1, sh_1, b0, sh_2);			      \
+      ((op_t *) dstp)[-3] = MERGE (b2, sh_1, b1, sh_2);			      \
+      ((op_t *) dstp)[-4] = MERGE (b3, sh_1, b2, sh_2);			      \
+									      \
+      a1 = b3;								      \
+      sw -= 4;								      \
+      dstp -= 4 * OPSIZ;						      \
+      srcp -= 4 * OPSIZ;						      \
+      len -= 4 * OPSIZ;							      \
+    }
+
+
 rettype
 inhibit_loop_to_libcall
 MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
@@ -316,13 +377,42 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 
 #if MEMCOPY_INLINE_WORD_LOOPS
 	  if (srcp % OPSIZ == 0)
-	    while (len >= OPSIZ)
-	      {
-		dstp -= OPSIZ;
-		srcp -= OPSIZ;
-		((op_t *) dstp)[0] = ((op_t *) srcp)[0];
-		len -= OPSIZ;
-	      }
+	    {
+	      /* Both pointers are aligned.  Everything the forward loop does
+		 is worth doing here too; one test keeps a short move out of
+		 it.  */
+	      if (len >= 8 * OPSIZ)
+		{
+		  /* Line the destination up with a cache line, from the top,
+		     so that each block of stores covers whole lines.  */
+		  if (STRING_COPY_BLOCK_ALIGN > OPSIZ
+		      && len >= STRING_COPY_BLOCK_MIN)
+		    while (len >= 8 * OPSIZ
+			   && dstp % STRING_COPY_BLOCK_ALIGN != 0)
+		      {
+			dstp -= OPSIZ;
+			srcp -= OPSIZ;
+			((op_t *) dstp)[0] = ((op_t *) srcp)[0];
+			len -= OPSIZ;
+		      }
+
+		  string_prefetch_initial_bwd ((const void *) srcp, len);
+		  string_prefetch_store_initial_bwd ((void *) dstp, len);
+
+		  if (len >= STRING_PREFETCH_MIN)
+		    COPY_EIGHT_WORDS_BWD (1)
+		  else
+		    COPY_EIGHT_WORDS_BWD (0)
+		}
+
+	      while (len >= OPSIZ)
+		{
+		  dstp -= OPSIZ;
+		  srcp -= OPSIZ;
+		  ((op_t *) dstp)[0] = ((op_t *) srcp)[0];
+		  len -= OPSIZ;
+		}
+	    }
 	  else
 	    {
 	      /* The same merge as the forward loop, walking down instead.  */
@@ -330,6 +420,17 @@ MEMMOVE (a1const void *a1, a2const void *a2, size_t len)
 	      int sh_2 = 8 * OPSIZ - sh_1;
 	      const op_t *sw = (const op_t *) (srcp & -(long int) OPSIZ);
 	      op_t a1 = sw[0];
+
+	      if (len >= 4 * OPSIZ)
+		{
+		  string_prefetch_initial_bwd ((const void *) sw, len);
+		  string_prefetch_store_initial_bwd ((void *) dstp, len);
+
+		  if (len >= STRING_PREFETCH_MIN)
+		    MERGE_FOUR_WORDS_BWD (1)
+		  else
+		    MERGE_FOUR_WORDS_BWD (0)
+		}
 
 	      while (len >= OPSIZ)
 		{

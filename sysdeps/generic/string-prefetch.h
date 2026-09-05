@@ -80,4 +80,26 @@ string_prefetch_store (void *s)
 {
 }
 
+/* The same hints for a loop that walks down towards lower addresses.  */
+
+static __always_inline void
+string_prefetch_initial_bwd (const void *s, size_t len)
+{
+}
+
+static __always_inline void
+string_prefetch_bwd (const void *s)
+{
+}
+
+static __always_inline void
+string_prefetch_store_initial_bwd (void *s, size_t len)
+{
+}
+
+static __always_inline void
+string_prefetch_store_bwd (void *s)
+{
+}
+
 #endif /* string-prefetch.h */

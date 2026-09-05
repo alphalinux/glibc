@@ -91,4 +91,37 @@ string_prefetch_store (void *s)
   __builtin_prefetch ((char *) s + STRING_PREFETCH_AHEAD, 1, 3);
 }
 
+/* A loop that walks down towards lower addresses wants the lines below it,
+   so the same hints run in the other direction.  */
+
+static __always_inline void
+string_prefetch_initial_bwd (const void *s, size_t len)
+{
+  if (len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((const char *) s - i, 0, 3);
+}
+
+static __always_inline void
+string_prefetch_bwd (const void *s)
+{
+  __builtin_prefetch ((const char *) s - STRING_PREFETCH_AHEAD, 0, 3);
+}
+
+static __always_inline void
+string_prefetch_store_initial_bwd (void *s, size_t len)
+{
+  if (len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((char *) s - i, 1, 3);
+}
+
+static __always_inline void
+string_prefetch_store_bwd (void *s)
+{
+  __builtin_prefetch ((char *) s - STRING_PREFETCH_AHEAD, 1, 3);
+}
+
 #endif /* string-prefetch.h */
