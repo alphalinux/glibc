@@ -42,7 +42,10 @@
 /* Copy eight words a trip, loading the whole block before storing any of
    it so that the loads issue back to back.  HINT is a constant: on a short
    copy the caller passes zero, because a hint aimed a prefetch distance
-   ahead would reach past the end of the buffer.  */
+   ahead would reach past the end of the buffer.  Only the source is
+   hinted.  A hint on the destination as well measured no faster for lines
+   that miss and slower for lines already in cache, unlike in the
+   shift-merge loop below, which keeps it.  */
 #define COPY_EIGHT_WORDS(hint)						      \
   while (len >= 8 * OPSIZ)						      \
     {									      \
@@ -56,10 +59,7 @@
       op_t a7 = ((op_t *) srcp)[7];					      \
 									      \
       if (hint)								      \
-	{								      \
-	  string_prefetch ((const void *) srcp);			      \
-	  string_prefetch_store ((void *) dstp);			      \
-	}								      \
+	string_prefetch ((const void *) srcp);				      \
 									      \
       ((op_t *) dstp)[0] = a0;						      \
       ((op_t *) dstp)[1] = a1;						      \
@@ -119,10 +119,7 @@
       op_t a7 = ((const op_t *) srcp)[-8];				      \
 									      \
       if (hint)								      \
-	{								      \
-	  string_prefetch_bwd ((const void *) srcp);			      \
-	  string_prefetch_store_bwd ((void *) dstp);			      \
-	}								      \
+	string_prefetch_bwd ((const void *) srcp);			      \
 									      \
       ((op_t *) dstp)[-1] = a0;						      \
       ((op_t *) dstp)[-2] = a1;						      \
