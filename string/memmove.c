@@ -39,36 +39,34 @@
 #define MEMMOVE memmove
 #endif
 
-/* Copy eight words a trip, loading the whole block before storing any of
-   it so that the loads issue back to back.  HINT is a constant: on a short
-   copy the caller passes zero, because a hint aimed a prefetch distance
-   ahead would reach past the end of the buffer.  Only the source is
-   hinted.  A hint on the destination as well measured no faster for lines
-   that miss and slower for lines already in cache, unlike in the
-   shift-merge loop below, which keeps it.  */
+/* Copy eight words a trip, storing each pair of words as soon as it is
+   loaded.  HINT is a constant: on a short copy the caller passes zero,
+   because a hint aimed a prefetch distance ahead would reach past the end of
+   the buffer.  Only the source is hinted.  A hint on the destination as well
+   measured no faster for lines that miss and slower for lines already in
+   cache, unlike in the shift-merge loop below, which keeps it.  */
 #define COPY_EIGHT_WORDS(hint)						      \
   while (len >= 8 * OPSIZ)						      \
     {									      \
       op_t a0 = ((op_t *) srcp)[0];					      \
       op_t a1 = ((op_t *) srcp)[1];					      \
+      ((op_t *) dstp)[0] = a0;						      \
+      ((op_t *) dstp)[1] = a1;						      \
       op_t a2 = ((op_t *) srcp)[2];					      \
       op_t a3 = ((op_t *) srcp)[3];					      \
+      ((op_t *) dstp)[2] = a2;						      \
+      ((op_t *) dstp)[3] = a3;						      \
       op_t a4 = ((op_t *) srcp)[4];					      \
       op_t a5 = ((op_t *) srcp)[5];					      \
+      ((op_t *) dstp)[4] = a4;						      \
+      ((op_t *) dstp)[5] = a5;						      \
       op_t a6 = ((op_t *) srcp)[6];					      \
       op_t a7 = ((op_t *) srcp)[7];					      \
+      ((op_t *) dstp)[6] = a6;						      \
+      ((op_t *) dstp)[7] = a7;						      \
 									      \
       if (hint)								      \
 	string_prefetch ((const void *) srcp);				      \
-									      \
-      ((op_t *) dstp)[0] = a0;						      \
-      ((op_t *) dstp)[1] = a1;						      \
-      ((op_t *) dstp)[2] = a2;						      \
-      ((op_t *) dstp)[3] = a3;						      \
-      ((op_t *) dstp)[4] = a4;						      \
-      ((op_t *) dstp)[5] = a5;						      \
-      ((op_t *) dstp)[6] = a6;						      \
-      ((op_t *) dstp)[7] = a7;						      \
 									      \
       srcp += 8 * OPSIZ;						      \
       dstp += 8 * OPSIZ;						      \
@@ -105,7 +103,10 @@
 
 
 /* The same two blocks walking down towards lower addresses.  DSTP and SRCP
-   point one past the end of what is left to copy.  */
+   point one past the end of what is left to copy.  The eight word block
+   still loads all of its words before storing any: storing each pair as
+   it is loaded, as the forward block does, made some long overlapping
+   moves slower.  */
 #define COPY_EIGHT_WORDS_BWD(hint)					      \
   while (len >= 8 * OPSIZ)						      \
     {									      \
