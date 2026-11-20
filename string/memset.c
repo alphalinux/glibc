@@ -84,6 +84,16 @@ MEMSET (void *dstpp, int c, size_t len)
 	      dstp += OPSIZ - skip;
 	    }
 
+	  if (len >= 4 * OPSIZ)
+	    {
+	      ((op_t *) dstp)[0] = cccc;
+	      ((op_t *) dstp)[1] = cccc;
+	      ((op_t *) dstp)[2] = cccc;
+	      ((op_t *) dstp)[3] = cccc;
+	      dstp += 4 * OPSIZ;
+	      len -= 4 * OPSIZ;
+	    }
+
 	  while (len >= OPSIZ)
 	    {
 	      ((op_t *) dstp)[0] = cccc;
