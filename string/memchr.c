@@ -17,6 +17,7 @@
    <https://www.gnu.org/licenses/>.  */
 
 #include <libc-pointer-arith.h>
+#include <string-fza.h>
 #include <string-fzb.h>
 #include <string-fzc.h>
 #include <string-fzi.h>
@@ -68,7 +69,42 @@ __memchr (void const *s, int c_in, size_t n)
   string_prefetch_initial (word_ptr,
 			   (const char *) lword - (const char *) word_ptr);
 
-  word = *++word_ptr;
+  /* Test a block of eight words per branch, merging their match masks, and
+     leave a block that matches to the word loop below, which reads it
+     again and finds the first match.  The block stops short of LWORD, whose
+     match may lie past the end of the array.  The block is aligned to its
+     own size, so that it never reaches into another page: N may be larger
+     than the array, as long as there is a match before its end.  A short
+     scan, which the blocks cannot help, skips them.  */
+  ++word_ptr;
+  if (lword - word_ptr >= 16)
+    {
+      while ((uintptr_t) word_ptr % (8 * sizeof (op_t)) != 0)
+	{
+	  string_prefetch (word_ptr);
+	  word = *word_ptr;
+	  if (has_eq (word, repeated_c))
+	    return (char *) word_ptr + index_first_eq (word, repeated_c);
+	  ++word_ptr;
+	}
+      while (lword - word_ptr >= 8)
+	{
+	  find_t m = (find_eq_all (word_ptr[0], repeated_c)
+		      | find_eq_all (word_ptr[1], repeated_c)
+		      | find_eq_all (word_ptr[2], repeated_c)
+		      | find_eq_all (word_ptr[3], repeated_c)
+		      | find_eq_all (word_ptr[4], repeated_c)
+		      | find_eq_all (word_ptr[5], repeated_c)
+		      | find_eq_all (word_ptr[6], repeated_c)
+		      | find_eq_all (word_ptr[7], repeated_c));
+	  if (m != 0)
+	    break;
+	  string_prefetch (word_ptr);
+	  word_ptr += 8;
+	}
+    }
+
+  word = *word_ptr;
   while (word_ptr != lword)
     {
       string_prefetch (word_ptr);
