@@ -33,6 +33,11 @@ __libc_ifunc_impl_list (const char *name, struct libc_ifunc_impl *array,
 	      IFUNC_IMPL_ADD (array, i, memcpy, IS_EV6_OR_LATER, __memcpy_ev6)
 	      IFUNC_IMPL_ADD (array, i, memcpy, 1, __memcpy_generic));
 
+  IFUNC_IMPL (i, name, memset,
+	      IFUNC_IMPL_ADD (array, i, memset, IS_EV7_OR_LATER, __memset_ev7)
+	      IFUNC_IMPL_ADD (array, i, memset, IS_EV6_OR_LATER, __memset_ev6)
+	      IFUNC_IMPL_ADD (array, i, memset, 1, __memset_generic));
+
   IFUNC_IMPL (i, name, rawmemchr,
 	      IFUNC_IMPL_ADD (array, i, rawmemchr, HAS_CIX, ___rawmemchr_ev67)
 	      IFUNC_IMPL_ADD (array, i, rawmemchr, 1, ___rawmemchr_ev5));
