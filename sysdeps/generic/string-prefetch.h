@@ -102,4 +102,23 @@ string_prefetch_store_bwd (void *s)
 {
 }
 
+/* A scan that looks at a long block per branch, as memchr does, can
+   instead hint the lines up to STRING_SCAN_PREFETCH_AHEAD bytes ahead once,
+   with string_prefetch_scan_initial, and then the line that far ahead of
+   each block with string_prefetch_scan.  Zero leaves the scan to the hints
+   above.  */
+#ifndef STRING_SCAN_PREFETCH_AHEAD
+# define STRING_SCAN_PREFETCH_AHEAD 0
+#endif
+
+static __always_inline void
+string_prefetch_scan_initial (const void *s)
+{
+}
+
+static __always_inline void
+string_prefetch_scan (const void *s)
+{
+}
+
 #endif /* string-prefetch.h */
