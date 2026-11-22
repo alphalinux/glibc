@@ -36,10 +36,8 @@ final_cmp (const op_t w1, const op_t w2)
 /* Aligned loop: if a difference is found, exit to compare the bytes.  Else
    if a zero is found we have equal strings.  */
 static inline int
-strcmp_aligned_loop (const op_t *x1, const op_t *x2, op_t w1)
+strcmp_aligned_loop (const op_t *x1, const op_t *x2, op_t w1, op_t w2)
 {
-  op_t w2 = *x2++;
-
   while (w1 == w2)
     {
       if (has_zero (w1))
@@ -51,14 +49,28 @@ strcmp_aligned_loop (const op_t *x1, const op_t *x2, op_t w1)
   return final_cmp (w1, w2);
 }
 
-/* Unaligned loop: align the first partial of P2, with 0xff for the rest of
-   the bytes so that we can also apply the has_zero test to see if we have
-   already reached EOS.  If we have, then we can simply fall through to the
-   final comparison.  */
-static inline int
-strcmp_unaligned_loop (const op_t *x1, const op_t *x2, op_t w1, uintptr_t ofs)
+/* Return W with the bytes that come before OFS in memory set to 0xff, so
+   that they compare equal and are not taken for end-of-string.  */
+static __always_inline op_t
+mask_before (op_t w, uintptr_t ofs)
 {
-  op_t w2a = *x2++;
+#if __BYTE_ORDER == __LITTLE_ENDIAN
+  return w | (((op_t) 1 << (ofs * CHAR_BIT)) - 1);
+#else
+  return w | ~((op_t) -1 >> (ofs * CHAR_BIT));
+#endif
+}
+
+/* Unaligned loop: compare the aligned words of one string, W1 first and
+   then from X1, with the other string's words shifted by OFS bytes, each
+   merged from two of its aligned words, W2A first and then from X2.  The
+   first merged word takes 0xff for the bytes past W2A, so that the
+   has_zero test also tells whether W2A already holds the end of the
+   string; if it does, the loop is skipped for the final comparison.  */
+static inline int
+strcmp_unaligned_loop (const op_t *x1, const op_t *x2, op_t w1, op_t w2a,
+		       uintptr_t ofs)
+{
   uintptr_t sh_1 = ofs * CHAR_BIT;
   uintptr_t sh_2 = sizeof(op_t) * CHAR_BIT - sh_1;
 
@@ -95,30 +107,58 @@ strcmp_unaligned_loop (const op_t *x1, const op_t *x2, op_t w1, uintptr_t ofs)
   return final_cmp (w1, w2);
 }
 
+/* Compare the strings at P1 and P2, which start OFS1 and OFS2 bytes into
+   a word, with OFS1 < OFS2.  Read the words that hold their first bytes,
+   with the bytes before the strings set to 0xff.  Byte OFS1 of P1's word
+   lines up with byte OFS2 of P2's word, so the merged words of P2 begin
+   OFS2 - OFS1 bytes into its words, and the first of them starts with the
+   0xff bytes that line up with those of P1's word.  Neither string is read
+   before the word that holds its first byte.  */
+static __always_inline int
+strcmp_misaligned (const char *p1, uintptr_t ofs1, const char *p2,
+		   uintptr_t ofs2)
+{
+  const op_t *x1 = (const op_t *) (p1 - ofs1);
+  const op_t *x2 = (const op_t *) (p2 - ofs2);
+  op_t w1 = mask_before (*x1++, ofs1);
+  op_t w2a = mask_before (*x2++, ofs2);
+
+  return strcmp_unaligned_loop (x1, x2, w1, w2a, ofs2 - ofs1);
+}
+
 /* Compare S1 and S2, returning less than, equal to or
    greater than zero if S1 is lexicographically less than,
    equal to or greater than S2.  */
 int
 strcmp (const char *p1, const char *p2)
 {
-  /* Handle the unaligned bytes of p1 first.  */
-  uintptr_t n = -(uintptr_t)p1 % sizeof(op_t);
-  for (int i = 0; i < n; ++i)
+  uintptr_t ofs1 = (uintptr_t) p1 % sizeof (op_t);
+  uintptr_t ofs2 = (uintptr_t) p2 % sizeof (op_t);
+
+  /* If both strings start at the same offset into a word, compare whole
+     words, with the bytes before the strings set to 0xff in both.  */
+  if (ofs1 == ofs2)
     {
-      unsigned char c1 = *p1++;
-      unsigned char c2 = *p2++;
-      int diff = c1 - c2;
-      if (c1 == '\0' || diff != 0)
-	return diff;
+      const op_t *x1 = (const op_t *) (p1 - ofs1);
+      const op_t *x2 = (const op_t *) (p2 - ofs2);
+      op_t w1 = *x1++;
+      op_t w2 = *x2++;
+      if (ofs1 != 0)
+	{
+	  w1 = mask_before (w1, ofs1);
+	  w2 = mask_before (w2, ofs1);
+	}
+
+      return strcmp_aligned_loop (x1, x2, w1, w2);
     }
 
-  /* P1 is now aligned to op_t.  P2 may or may not be.  */
-  const op_t *x1 = (const op_t *) p1;
-  op_t w1 = *x1++;
-  uintptr_t ofs = (uintptr_t) p2 % sizeof(op_t);
-  return ofs == 0
-    ? strcmp_aligned_loop (x1, (const op_t *)p2, w1)
-    : strcmp_unaligned_loop (x1, (const op_t *)(p2 - ofs), w1, ofs);
+  /* Otherwise the string that starts nearer the beginning of its word
+     supplies the aligned words, so that the other one is not read before
+     its first word.  */
+  if (ofs1 < ofs2)
+    return strcmp_misaligned (p1, ofs1, p2, ofs2);
+  else
+    return -strcmp_misaligned (p2, ofs2, p1, ofs1);
 }
 #ifndef STRCMP
 libc_hidden_builtin_def (strcmp)
