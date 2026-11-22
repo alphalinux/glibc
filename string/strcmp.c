@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include <string-fzb.h>
 #include <string-fzc.h>
+#include <string-fzcmp.h>
 #include <string-fzi.h>
 #include <string.h>
 #include <memcopy.h>
@@ -25,13 +26,6 @@
 #ifdef STRCMP
 # define strcmp STRCMP
 #endif
-
-static inline int
-final_cmp (const op_t w1, const op_t w2)
-{
-  unsigned int idx = index_first_zero_ne (w1, w2);
-  return extractbyte (w1, idx) - extractbyte (w2, idx);
-}
 
 /* Aligned loop: if a difference is found, exit to compare the bytes.  Else
    if a zero is found we have equal strings.  */
@@ -46,7 +40,7 @@ strcmp_aligned_loop (const op_t *x1, const op_t *x2, op_t w1, op_t w2)
       w2 = *x2++;
     }
 
-  return final_cmp (w1, w2);
+  return cmp_first_zero_ne (w1, w2);
 }
 
 /* Return W with the bytes that come before OFS in memory set to 0xff, so
@@ -87,7 +81,7 @@ strcmp_unaligned_loop (const op_t *x1, const op_t *x2, op_t w1, op_t w2a,
 	  w2b = *x2++;
 	  w2 = MERGE (w2a, sh_1, w2b, sh_2);
 	  if (w1 != w2)
-	    return final_cmp (w1, w2);
+	    return cmp_first_zero_ne (w1, w2);
 	  if (has_zero (w2b))
 	    break;
 	  w1 = *x1++;
@@ -104,7 +98,7 @@ strcmp_unaligned_loop (const op_t *x1, const op_t *x2, op_t w1, op_t w2a,
       w2 = MERGE (w2b, sh_1, 0, sh_2);
     }
 
-  return final_cmp (w1, w2);
+  return cmp_first_zero_ne (w1, w2);
 }
 
 /* Compare the strings at P1 and P2, which start OFS1 and OFS2 bytes into
