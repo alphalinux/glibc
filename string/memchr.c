@@ -37,6 +37,17 @@ sadd (uintptr_t x, uintptr_t y)
   return (const char *)(y > UINTPTR_MAX - x ? UINTPTR_MAX : x + y);
 }
 
+/* Return whether any of the eight words at P holds a byte equal to the
+   one repeated in C.  */
+static __always_inline int
+has_eq_block (const op_t *p, op_t c)
+{
+  return (find_eq_all (p[0], c) | find_eq_all (p[1], c)
+	  | find_eq_all (p[2], c) | find_eq_all (p[3], c)
+	  | find_eq_all (p[4], c) | find_eq_all (p[5], c)
+	  | find_eq_all (p[6], c) | find_eq_all (p[7], c)) != 0;
+}
+
 /* Search no more than N bytes of S for C.  */
 void *
 __memchr (void const *s, int c_in, size_t n)
@@ -79,35 +90,55 @@ __memchr (void const *s, int c_in, size_t n)
   ++word_ptr;
   if (lword - word_ptr >= 16)
     {
+      /* A machine that sets STRING_SCAN_PREFETCH_AHEAD hints the lines up
+	 to that far ahead once, and then the line that far ahead of each
+	 block for as long as it holds part of the array, so that no hint
+	 lands past the end.  The others hint as each word and block go.  */
+      if (STRING_SCAN_PREFETCH_AHEAD != 0
+	  && ((const char *) lword - (const char *) word_ptr
+	      >= STRING_SCAN_PREFETCH_AHEAD))
+	string_prefetch_scan_initial (word_ptr);
+
       while ((uintptr_t) word_ptr % (8 * sizeof (op_t)) != 0)
 	{
-	  string_prefetch (word_ptr);
+	  if (STRING_SCAN_PREFETCH_AHEAD == 0)
+	    string_prefetch (word_ptr);
 	  word = *word_ptr;
 	  if (has_eq (word, repeated_c))
 	    return (char *) word_ptr + index_first_eq (word, repeated_c);
 	  ++word_ptr;
 	}
+      if (STRING_SCAN_PREFETCH_AHEAD != 0)
+	while ((const char *) lword - (const char *) word_ptr
+	       >= STRING_SCAN_PREFETCH_AHEAD)
+	  {
+	    string_prefetch_scan (word_ptr);
+	    if (has_eq_block (word_ptr, repeated_c))
+	      goto block_found;
+	    word_ptr += 8;
+	  }
       while (lword - word_ptr >= 8)
 	{
-	  find_t m = (find_eq_all (word_ptr[0], repeated_c)
-		      | find_eq_all (word_ptr[1], repeated_c)
-		      | find_eq_all (word_ptr[2], repeated_c)
-		      | find_eq_all (word_ptr[3], repeated_c)
-		      | find_eq_all (word_ptr[4], repeated_c)
-		      | find_eq_all (word_ptr[5], repeated_c)
-		      | find_eq_all (word_ptr[6], repeated_c)
-		      | find_eq_all (word_ptr[7], repeated_c));
-	  if (m != 0)
+	  if (has_eq_block (word_ptr, repeated_c))
 	    break;
-	  string_prefetch (word_ptr);
+	  if (STRING_SCAN_PREFETCH_AHEAD == 0)
+	    string_prefetch (word_ptr);
 	  word_ptr += 8;
 	}
     }
+ block_found:
 
   word = *word_ptr;
+  /* With the -funroll-loops that sysdeps/alpha/Makefile gives this file,
+     GCC unrolls this loop.  On alpha that made some scans of 96 to 512
+     bytes in cache up to 27% faster, but those of 16 to 64 bytes up to
+     21% slower, and scans from 16 bytes to 4K slower on average.  The
+     choice is empirical.  */
+#pragma GCC unroll 1
   while (word_ptr != lword)
     {
-      string_prefetch (word_ptr);
+      if (STRING_SCAN_PREFETCH_AHEAD == 0)
+	string_prefetch (word_ptr);
       if (has_eq (word, repeated_c))
 	return (char *) word_ptr + index_first_eq (word, repeated_c);
       word = *++word_ptr;

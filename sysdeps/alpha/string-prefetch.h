@@ -43,4 +43,11 @@
 # define STRING_SET_MASKED_PARTIAL 1
 #endif
 
+/* The memchr block loop does better with its own, shorter distance than
+   with STRING_PREFETCH_AHEAD.  The distance is empirical: 256 bytes was faster
+   than 192 on cold buffers of 384 bytes and more on both EV68 and EV7.  */
+#ifndef STRING_SCAN_PREFETCH_AHEAD
+# define STRING_SCAN_PREFETCH_AHEAD 256
+#endif
+
 #include <sysdeps/generic/string-prefetch.h>
