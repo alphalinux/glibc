@@ -21,8 +21,17 @@
 
 #include <stddef.h>
 
-/* Machines whose hardware prefetcher already covers a linear scan define
-   these as no-ops.  */
+/* The hooks hint the line STRING_PREFETCH_AHEAD bytes ahead of a loop,
+   and on entry to a long loop every STRING_PREFETCH_STRIDE bytes up to
+   that distance.  A machine whose hardware prefetcher does not cover a
+   linear scan sets the distance in its own string-prefetch.h and then
+   includes this one.  Zero, the default, makes every hook a no-op.  */
+#ifndef STRING_PREFETCH_AHEAD
+# define STRING_PREFETCH_AHEAD 0
+#endif
+#ifndef STRING_PREFETCH_STRIDE
+# define STRING_PREFETCH_STRIDE 64
+#endif
 
 /* Copy loops align the destination to this many bytes before entering the
    unrolled block, so that a block of stores lands in whole cache lines.
@@ -41,9 +50,11 @@
 
 /* Below this length a hint issued from inside a loop aims past the end of
    the buffer, where it can only cost instructions and pull in lines the
-   caller never touches.  Loops leave the hints out below it.  */
+   caller never touches.  Loops leave the hints out below it.  A hint aimed
+   a prefetch distance ahead is worth issuing once there is at least that
+   much left on either side of it.  */
 #ifndef STRING_PREFETCH_MIN
-# define STRING_PREFETCH_MIN 0
+# define STRING_PREFETCH_MIN (2 * STRING_PREFETCH_AHEAD)
 #endif
 
 /* Set to one on machines with no unaligned store, where filling the odd
@@ -63,43 +74,72 @@
 static __always_inline void
 string_prefetch_initial (const void *s, size_t len)
 {
+  if (STRING_PREFETCH_AHEAD > 0 && len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((const char *) s + i, 0, 3);
 }
 
 static __always_inline void
 string_prefetch (const void *s)
 {
+  if (STRING_PREFETCH_AHEAD > 0)
+    __builtin_prefetch ((const char *) s + STRING_PREFETCH_AHEAD, 0, 3);
 }
+
+/* Stores need the line in a writeable state.  A write hint fetches it that
+   way, which keeps the store from stalling on a read-for-ownership of its
+   own.  */
 
 static __always_inline void
 string_prefetch_store_initial (void *s, size_t len)
 {
+  if (STRING_PREFETCH_AHEAD > 0 && len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((char *) s + i, 1, 3);
 }
 
 static __always_inline void
 string_prefetch_store (void *s)
 {
+  if (STRING_PREFETCH_AHEAD > 0)
+    __builtin_prefetch ((char *) s + STRING_PREFETCH_AHEAD, 1, 3);
 }
 
-/* The same hints for a loop that walks down towards lower addresses.  */
+/* A loop that walks down towards lower addresses wants the lines below it,
+   so the same hints run in the other direction.  */
 
 static __always_inline void
 string_prefetch_initial_bwd (const void *s, size_t len)
 {
+  if (STRING_PREFETCH_AHEAD > 0 && len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((const char *) s - i, 0, 3);
 }
 
 static __always_inline void
 string_prefetch_bwd (const void *s)
 {
+  if (STRING_PREFETCH_AHEAD > 0)
+    __builtin_prefetch ((const char *) s - STRING_PREFETCH_AHEAD, 0, 3);
 }
 
 static __always_inline void
 string_prefetch_store_initial_bwd (void *s, size_t len)
 {
+  if (STRING_PREFETCH_AHEAD > 0 && len >= 3 * STRING_PREFETCH_AHEAD)
+    for (unsigned int i = STRING_PREFETCH_STRIDE; i < STRING_PREFETCH_AHEAD;
+	 i += STRING_PREFETCH_STRIDE)
+      __builtin_prefetch ((char *) s - i, 1, 3);
 }
 
 static __always_inline void
 string_prefetch_store_bwd (void *s)
 {
+  if (STRING_PREFETCH_AHEAD > 0)
+    __builtin_prefetch ((char *) s - STRING_PREFETCH_AHEAD, 1, 3);
 }
 
 #endif /* string-prefetch.h */
